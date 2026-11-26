@@ -1,0 +1,40 @@
+{
+  "title": "project_files",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "integer"
+    },
+    "project_id": {
+      "type": "integer"
+    },
+    "path": {
+      "type": "string"
+    },
+    "content": {
+      "type": "string",
+      "format": "text"
+    },
+    "user_id": {
+      "type": "string",
+      "description": "System-managed owner user ID"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "read_only": true
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time",
+      "read_only": true
+    }
+  },
+  "required": [
+    "id",
+    "project_id",
+    "path",
+    "user_id"
+  ],
+  "create_only": true
+}

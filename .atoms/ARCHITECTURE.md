@@ -25,6 +25,8 @@ Vite + React + shadcn/ui + Tailwind + GSAP；FuncSea 后端（FastAPI + Postgres
 | 数据 | projects 表(create_only)，messages_json/html_code/published_html 文本 | 草稿与线上版本分离 |
 | 模型操作 | 回复中 ```html 代码块 + [[ATOMS:rename/publish]] 指令 | 前端解析后调用真实 API |
 | 公开访问 | 后端 /api/v1/publish/public/{slug} 不鉴权 | 发布链接无需登录 |
+| 执行循环 | 前端循环调用 POST /api/v1/agent/step（每次模型选1个工具，后端真实执行并返回结果），最多24步 | 与 Atoms 一致的真实逐步执行，避免单请求超时 |
+| 多文件 | project_files 表(create_only)；build_preview 将 index.html 引用的本地 css/js 内联写入 projects.html_code | 预览/发布复用单页 HTML |
 
 ## File Tree Plan
 见 Module Design。

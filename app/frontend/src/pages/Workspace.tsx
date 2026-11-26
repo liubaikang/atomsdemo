@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
-  Check,
   Code2,
   ExternalLink,
   Eye,
@@ -12,36 +11,37 @@ import {
   Monitor,
   Pencil,
   RefreshCw,
-  Rocket,
   Settings2,
   Share2,
   Smartphone,
   Sparkles,
+  Square,
   TerminalSquare,
 } from 'lucide-react';
-import ExecutionLog from '@/components/ExecutionLog';
-import { ASSETS } from '@/lib/assets';
 import { toast } from 'sonner';
 import Logo from '@/components/Logo';
 import PromptComposer from '@/components/PromptComposer';
-import ProcessTimeline from '@/components/ProcessTimeline';
+import AgentEvents from '@/components/AgentEvents';
 import CodeViewer from '@/components/CodeViewer';
+import ExecutionLog from '@/components/ExecutionLog';
 import PublishSettings from '@/components/PublishSettings';
 import { FullLoader, LoginPrompt } from '@/components/LoginGate';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { autorunKey } from '@/hooks/useStartProject';
-import { buildAgentMessages, liveSteps, parseReply, runAgent, streamingView } from '@/lib/agent';
+import { agentStep, conversationOf, THINKING_EVENT, toEvent, type Turn } from '@/lib/agent';
+import { ASSETS } from '@/lib/assets';
 import {
   errorText,
+  filesApi,
   parseMessages,
   projectsApi,
   publishApi,
   publicUrl,
-  type AgentAction,
+  type AgentEvent,
   type ChatMessage,
-  type ProcessStep,
   type Project,
+  type ProjectFile,
   type PublishConfig,
 } from '@/lib/projects';
 import { cn } from '@/lib/utils';
@@ -55,169 +55,142 @@ const TABS: { id: Tab; label: string; icon: typeof Eye }[] = [
   { id: 'publish', label: '发布配置', icon: Settings2 },
 ];
 
-const ACTION_ICON: Record<AgentAction['type'], typeof Code2> = {
-  code: Code2,
-  rename: Pencil,
-  publish: Rocket,
-  notice: Sparkles,
-};
+const MAX_CLIENT_STEPS = 26;
 
 export default function Workspace() {
   const { id } = useParams();
   const projectId = Number(id);
   const { user, loading: authLoading } = useAuth();
   const [project, setProject] = useState<Project | null>(null);
+  const [files, setFiles] = useState<ProjectFile[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loadError, setLoadError] = useState('');
-  const [streaming, setStreaming] = useState<string | null>(null);
+  const [liveEvents, setLiveEvents] = useState<AgentEvent[] | null>(null);
   const [tab, setTab] = useState<Tab>('preview');
   const [previewKey, setPreviewKey] = useState(0);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
-  const [liveHtml, setLiveHtml] = useState<string | null>(null);
   const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop');
-  const lastRender = useRef(0);
-  const switchedToCode = useRef(false);
+  const [selectedFile, setSelectedFile] = useState<string | null>(null);
+  const [touchedFile, setTouchedFile] = useState<string | null>(null);
   const projectRef = useRef<Project | null>(null);
+  const stopRef = useRef(false);
   const autoran = useRef(false);
   const scroller = useRef<HTMLDivElement>(null);
 
   projectRef.current = project;
-  const busy = streaming !== null;
+  const busy = liveEvents !== null;
   const defaultAuthor = user?.name || (user?.email ?? '').split('@')[0] || 'Atoms 用户';
+
+  const reload = useCallback(async (pid: number) => {
+    const [p, fs] = await Promise.all([projectsApi.get(pid), filesApi.list(pid)]);
+    setProject(p);
+    setFiles(fs);
+    return p;
+  }, []);
 
   useEffect(() => {
     if (authLoading || !user || !projectId) return;
-    projectsApi
-      .get(projectId)
-      .then((p) => {
-        setProject(p);
-        setMessages(parseMessages(p.messages_json));
-      })
+    reload(projectId)
+      .then((p) => setMessages(parseMessages(p.messages_json)))
       .catch((e) => setLoadError(errorText(e, '项目加载失败')));
-  }, [authLoading, user, projectId]);
+  }, [authLoading, user, projectId, reload]);
 
   useEffect(() => {
-    scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
-  }, [messages, streaming]);
+    scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' });
+  }, [messages, liveEvents]);
 
   const persist = useCallback(async (patch: Partial<Project>) => {
     const current = projectRef.current;
     if (!current) return;
-    const saved = await projectsApi.update(current.id, patch);
-    setProject(saved);
+    setProject(await projectsApi.update(current.id, patch));
   }, []);
 
-  const publishNow = useCallback(async (config: PublishConfig = {}) => {
-    const current = projectRef.current;
-    if (!current) throw new Error('项目未加载');
-    const result = await publishApi.publish(current.id, config);
-    setProject(await projectsApi.get(current.id));
-    toast.success('已发布', { description: result.slug ? publicUrl(result.slug) : undefined });
-    return result;
-  }, []);
+  const publishNow = useCallback(
+    async (config: PublishConfig = {}) => {
+      const current = projectRef.current;
+      if (!current) throw new Error('项目未加载');
+      const result = await publishApi.publish(current.id, config);
+      await reload(current.id);
+      toast.success('已发布', { description: result.slug ? publicUrl(result.slug) : undefined });
+    },
+    [reload],
+  );
 
   const unpublishNow = useCallback(async () => {
     const current = projectRef.current;
     if (!current) return;
     await publishApi.unpublish(current.id);
-    setProject(await projectsApi.get(current.id));
+    await reload(current.id);
     toast.success('已取消发布');
-  }, []);
+  }, [reload]);
 
   const send = useCallback(
     async (prompt: string, base: ChatMessage[]) => {
       const current = projectRef.current;
       if (!current) return;
-      const history: ChatMessage[] = [...base, { role: 'user', content: prompt }];
-      const firstBuild = !current.html_code;
+      const conversation = conversationOf(base);
+      const history: Turn[] = [];
+      const events: AgentEvent[] = [];
       const startedAt = Date.now();
-      let lastRaw = '';
-      setMessages(history);
-      setStreaming('');
-      setLiveHtml(null);
-      lastRender.current = 0;
-      switchedToCode.current = false;
+      const withUser: ChatMessage[] = [...base, { role: 'user', content: prompt }];
+      stopRef.current = false;
+      setMessages(withUser);
+      setLiveEvents([THINKING_EVENT]);
+
+      let finalText = '';
+      let failure = '';
       try {
-        const raw = await runAgent(buildAgentMessages(history, current.html_code || ''), (acc) => {
-          lastRaw = acc;
-          setStreaming(acc);
-          const view = streamingView(acc);
-          if (view.writingCode && !switchedToCode.current) {
-            switchedToCode.current = true;
-            setTab((t) => (t === 'publish' ? t : 'code'));
+        for (let step = 0; step < MAX_CLIENT_STEPS; step += 1) {
+          if (stopRef.current) {
+            finalText = '已按你的要求停止执行，当前进度已保存，可以继续告诉我下一步。';
+            break;
           }
-          const now = Date.now();
-          if (view.writingCode && view.code.length > 300 && (view.codeDone || now - lastRender.current > 900)) {
-            lastRender.current = now;
-            setLiveHtml(view.code);
+          const result = await agentStep({ project_id: current.id, prompt, conversation, history, step });
+          history.push({ role: 'assistant', content: result.record }, { role: 'user', content: result.observation_record });
+
+          if (result.done) {
+            if (result.thought) events.push({ thought: result.thought, tool: 'thinking', label: '总结', status: 'done' });
+            finalText = result.final_message || '已完成。';
+            setLiveEvents([...events]);
+            break;
           }
-        });
-        const parsed = parseReply(raw);
-        const actions: AgentAction[] = [];
-        const patch: Partial<Project> = {};
-        const steps: ProcessStep[] = [];
-        if (!firstBuild) steps.push({ label: '读取项目代码', status: 'done', detail: 'index.html' });
-        steps.push({ label: '分析需求', status: 'done', detail: parsed.text.split('\n')[0]?.slice(0, 40) || undefined });
-        if (parsed.plan.length) steps.push({ label: '制定实现计划', status: 'done', items: parsed.plan });
-        if (parsed.html) {
-          const lines = parsed.html.split('\n').length;
-          patch.html_code = parsed.html;
-          steps.push({ label: firstBuild ? '创建 index.html' : '修改 index.html', status: 'done', detail: `${lines} 行代码` });
-          actions.push({ type: 'code', label: `已${firstBuild ? '生成' : '更新'}应用代码 · ${lines} 行` });
-        }
-        if (parsed.rename && parsed.rename !== current.name) {
-          patch.name = parsed.rename;
-          steps.push({ label: '重命名项目', status: 'done', detail: parsed.rename });
-          actions.push({ type: 'rename', label: `项目已命名为「${parsed.rename}」` });
-        }
-        if (parsed.html) {
-          steps.push({ label: '保存到项目', status: 'done' });
-          steps.push({ label: '渲染预览', status: 'done', detail: '右侧可直接试用' });
-        }
-        const reply: ChatMessage = {
-          role: 'assistant',
-          content: parsed.text || (parsed.html ? '应用已生成，右侧可以直接预览和试用。' : '好的。'),
-          actions,
-          steps,
-          durationMs: Date.now() - startedAt,
-        };
-        let finalMessages = [...history, reply];
-        await persist({ ...patch, messages_json: JSON.stringify(finalMessages) });
-        if (parsed.html) {
-          setTab((t) => (t === 'publish' ? t : 'preview'));
-          setPreviewKey((k) => k + 1);
-        }
-        if (parsed.publish) {
-          try {
-            const result = await publishNow();
-            steps.push({ label: '发布应用', status: 'done', detail: `/p/${result.slug}` });
-            reply.actions = [...actions, { type: 'publish', label: `已发布：/p/${result.slug}` }];
-          } catch (e) {
-            steps.push({ label: '发布应用', status: 'error', detail: errorText(e) });
-            reply.actions = [...actions, { type: 'notice', label: `发布未完成：${errorText(e)}` }];
+          events.push(toEvent(result));
+          setLiveEvents([...events, THINKING_EVENT]);
+
+          if (result.files_changed) {
+            await reload(current.id);
+            if (result.file_path) {
+              setSelectedFile(result.file_path);
+              setTouchedFile(result.file_path);
+              if (result.tool === 'write_file' || result.tool === 'edit_file') setTab((t) => (t === 'publish' || t === 'terminal' ? t : 'code'));
+            }
+            if (result.tool === 'build_preview') {
+              setPreviewKey((k) => k + 1);
+              setTab((t) => (t === 'publish' || t === 'terminal' ? t : 'preview'));
+            }
           }
-          reply.durationMs = Date.now() - startedAt;
-          finalMessages = [...history, reply];
-          await persist({ messages_json: JSON.stringify(finalMessages) });
         }
-        setMessages(finalMessages);
+        if (!finalText) finalText = '本轮执行步数已达上限，当前进度已保存，可以继续告诉我接下来要做什么。';
       } catch (e) {
-        const partial = liveSteps(streamingView(lastRaw), firstBuild).map((s) =>
-          s.status === 'running' ? { ...s, status: 'error' as const } : s,
-        );
-        if (!partial.some((s) => s.status === 'error')) partial.push({ label: '保存到项目', status: 'error' });
-        setMessages([
-          ...history,
-          { role: 'assistant', content: errorText(e, '模型调用失败'), error: true, steps: partial, durationMs: Date.now() - startedAt },
-        ]);
-        setTab((t) => (t === 'code' ? 'preview' : t));
-      } finally {
-        setStreaming(null);
-        setLiveHtml(null);
+        failure = errorText(e, '执行失败');
+        events.push({ thought: '', tool: 'error', label: '执行中断', status: 'error', observation: failure });
+      }
+
+      const reply: ChatMessage = failure
+        ? { role: 'assistant', content: failure, error: true, events, durationMs: Date.now() - startedAt }
+        : { role: 'assistant', content: finalText, events, durationMs: Date.now() - startedAt };
+      const finalMessages = [...withUser, reply];
+      setMessages(finalMessages);
+      setLiveEvents(null);
+      try {
+        await persist({ messages_json: JSON.stringify(finalMessages) });
+        await reload(current.id);
+      } catch (e) {
+        toast.error('执行记录保存失败', { description: errorText(e) });
       }
     },
-    [persist, publishNow],
+    [persist, reload],
   );
 
   useEffect(() => {
@@ -231,9 +204,9 @@ export default function Workspace() {
   }, [project, send]);
 
   const retry = () => {
-    const lastUser = [...messages].reverse().findIndex((m) => m.role === 'user');
-    if (lastUser < 0) return;
-    const idx = messages.length - 1 - lastUser;
+    const idxFromEnd = [...messages].reverse().findIndex((m) => m.role === 'user');
+    if (idxFromEnd < 0) return;
+    const idx = messages.length - 1 - idxFromEnd;
     void send(messages[idx].content, messages.slice(0, idx));
   };
 
@@ -250,7 +223,7 @@ export default function Workspace() {
   };
 
   if (authLoading) return <FullLoader />;
-  if (!user) return <LoginPrompt title="登录后进入工作台" description="项目与对话会保存在你的 Atoms 账号下。" />;
+  if (!user) return <LoginPrompt title="登录后进入工作台" description="项目与执行记录会保存在你的 Atoms 账号下。" />;
   if (loadError)
     return (
       <div className="mx-auto mt-24 max-w-md text-center">
@@ -262,11 +235,14 @@ export default function Workspace() {
     );
   if (!project) return <FullLoader label="正在打开项目…" />;
 
-  const live = streaming !== null ? streamingView(streaming) : null;
   const published = Boolean(project.is_published && project.slug);
-  const shownCode = live?.writingCode ? live.code : project.html_code || '';
-  const previewHtml = liveHtml ?? project.html_code ?? '';
-  const runCount = messages.filter((m) => m.role === 'assistant' && !m.error).length;
+  const codeFiles = files.length
+    ? files.map((f) => ({ path: f.path, content: f.content ?? '' }))
+    : project.html_code
+      ? [{ path: 'index.html', content: project.html_code }]
+      : [];
+  const previewHtml = project.html_code ?? '';
+  const runCount = messages.filter((m) => m.role === 'assistant' && m.events?.length).length;
 
   return (
     <div className="flex h-screen flex-col bg-background">
@@ -338,45 +314,42 @@ export default function Workspace() {
         </Button>
       </header>
 
-      <div className="grid min-h-0 flex-1 grid-rows-[1fr_60vh] lg:grid-cols-[420px_1fr] lg:grid-rows-1">
+      <div className="grid min-h-0 flex-1 grid-rows-[1fr_60vh] lg:grid-cols-[440px_1fr] lg:grid-rows-1">
         {/* Left: execution process */}
         <section aria-label="执行过程" className="flex min-h-0 flex-col border-b lg:border-b-0 lg:border-r">
           <div className="flex items-center gap-2 border-b px-4 py-2.5 text-sm">
             <ListChecks className="h-4 w-4" aria-hidden />
             <span className="font-semibold">执行过程</span>
             {busy ? (
-              <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" aria-hidden />
-                执行中
-              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                className="ml-auto h-7 rounded-full !bg-transparent px-3 text-xs"
+                onClick={() => {
+                  stopRef.current = true;
+                  toast.message('当前步骤完成后停止');
+                }}
+              >
+                <Square className="mr-1 h-3 w-3" aria-hidden />
+                停止
+              </Button>
             ) : (
               <span className="ml-auto text-xs tabular-nums text-muted-foreground">共 {runCount} 次构建</span>
             )}
           </div>
-          <div ref={scroller} className="flex-1 space-y-4 overflow-y-auto p-4" aria-live="polite">
+          <div ref={scroller} className="flex-1 space-y-5 overflow-y-auto p-4" aria-live="polite">
             {messages.length === 0 && !busy && (
               <div className="rounded-2xl border border-dashed p-5 text-sm leading-relaxed text-muted-foreground">
-                告诉模型你想做什么应用，这里会实时显示它的执行过程：分析需求、制定计划、编写代码、保存和发布。试试：“做一个待办清单，支持标签和完成统计”。
+                告诉我你想做什么应用。我会在项目里一步步真实执行：查看文件、编写代码、构建预览，遇到问题会自己修复，完成后可以直接发布。
               </div>
             )}
             {messages.map((m, i) => (
-              <MessageBubble key={i} message={m} onRetry={i === messages.length - 1 && m.error ? retry : undefined} />
+              <MessageBlock key={i} message={m} onRetry={i === messages.length - 1 && m.error ? retry : undefined} />
             ))}
-            {live && (
-              <div className="space-y-2.5 text-[14px] leading-relaxed">
+            {liveEvents && (
+              <div className="space-y-2.5">
                 <AgentHeader working />
-                {live.intro && <p className="whitespace-pre-wrap">{live.intro}</p>}
-                <ProcessTimeline steps={liveSteps(live, !project.html_code)} live />
-                {live.writingCode && (
-                  <button
-                    type="button"
-                    onClick={() => setTab('code')}
-                    className="block w-full overflow-hidden rounded-lg bg-primary p-2.5 text-left font-mono text-[11px] leading-relaxed text-primary-foreground/85"
-                    aria-label="查看正在写入的代码"
-                  >
-                    <span className="block max-h-28 overflow-hidden whitespace-pre">{live.code.split('\n').slice(-7).join('\n')}</span>
-                  </button>
-                )}
+                <AgentEvents events={liveEvents} live />
               </div>
             )}
           </div>
@@ -391,7 +364,7 @@ export default function Workspace() {
           </div>
         </section>
 
-        {/* Right: preview / code / publish settings */}
+        {/* Right: preview / code / terminal / publish */}
         <section aria-label="应用工作区" className="flex min-h-0 flex-col bg-muted/40">
           <div className="flex items-center gap-1 border-b bg-background/60 px-3 py-2" role="tablist" aria-label="右侧视图">
             {TABS.map(({ id: t, label, icon: Icon }) => (
@@ -407,16 +380,9 @@ export default function Workspace() {
                 )}
               >
                 <Icon className="h-4 w-4" aria-hidden />
-                {label}
-                {t === 'code' && live?.writingCode && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" aria-hidden />}
+                <span className="hidden sm:inline">{label}</span>
               </button>
             ))}
-            {liveHtml && tab === 'preview' && (
-              <span className="ml-2 hidden items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs md:inline-flex">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" aria-hidden />
-                实时构建中
-              </span>
-            )}
             {tab === 'preview' && (
               <div className="ml-auto flex items-center gap-1">
                 <Button variant="ghost" size="icon" className="h-8 w-8" aria-pressed={device === 'desktop'} onClick={() => setDevice('desktop')} aria-label="桌面端预览">
@@ -425,7 +391,7 @@ export default function Workspace() {
                 <Button variant="ghost" size="icon" className="h-8 w-8" aria-pressed={device === 'mobile'} onClick={() => setDevice('mobile')} aria-label="手机端预览">
                   <Smartphone className="h-4 w-4" />
                 </Button>
-                {project.html_code && !liveHtml && (
+                {previewHtml && (
                   <>
                     <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setPreviewKey((k) => k + 1)} aria-label="刷新预览">
                       <RefreshCw className="h-4 w-4" />
@@ -444,24 +410,15 @@ export default function Workspace() {
 
           <div className="min-h-0 flex-1 p-3">
             {tab === 'terminal' ? (
-              <ExecutionLog messages={messages} liveSteps={live ? liveSteps(live, !project.html_code) : null} />
+              <ExecutionLog messages={messages} liveEvents={liveEvents} />
             ) : tab === 'publish' ? (
-              <PublishSettings
-                project={project}
-                defaultAuthor={defaultAuthor}
-                onPublish={async (config) => {
-                  await publishNow(config);
-                }}
-                onUnpublish={unpublishNow}
-                onSave={persist}
-              />
-            ) : !shownCode && !previewHtml ? (
-              <div className="flex h-full flex-col items-center justify-center gap-3 rounded-2xl border border-dashed text-center text-sm text-muted-foreground">
-                {busy ? <Loader2 className="h-6 w-6 animate-spin" aria-hidden /> : <Sparkles className="h-6 w-6" aria-hidden />}
-                {busy ? '模型正在分析需求，开始写代码后这里会实时显示…' : '应用生成后会在这里显示代码和预览'}
-              </div>
+              <PublishSettings project={project} defaultAuthor={defaultAuthor} onPublish={publishNow} onUnpublish={unpublishNow} onSave={persist} />
             ) : tab === 'code' ? (
-              <CodeViewer code={shownCode} writing={Boolean(live?.writingCode && !live.codeDone)} />
+              codeFiles.length ? (
+                <CodeViewer files={codeFiles} selected={selectedFile} onSelect={setSelectedFile} highlight={touchedFile} />
+              ) : (
+                <EmptyPane busy={busy} text="还没有文件，执行过程中创建的文件会出现在这里" />
+              )
             ) : previewHtml ? (
               <div className={cn('mx-auto flex h-full flex-col overflow-hidden rounded-2xl border bg-card shadow-sm', device === 'mobile' ? 'max-w-[390px]' : 'w-full')}>
                 <div className="flex items-center gap-2 border-b px-3 py-2">
@@ -473,10 +430,10 @@ export default function Workspace() {
                   <span className="min-w-0 flex-1 truncate rounded-full bg-background px-3 py-1 font-mono text-[11px] text-muted-foreground">
                     {published && project.slug ? `${window.location.host}/p/${project.slug}` : `${window.location.host}/preview/${project.id}`}
                   </span>
-                  {liveHtml && <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" aria-label="实时构建中" />}
+                  {busy && <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" aria-label="正在构建" />}
                 </div>
                 <iframe
-                  key={liveHtml ? 'live' : previewKey}
+                  key={previewKey}
                   title={`${project.name} 预览`}
                   srcDoc={previewHtml}
                   sandbox="allow-scripts allow-forms allow-modals allow-popups"
@@ -484,14 +441,20 @@ export default function Workspace() {
                 />
               </div>
             ) : (
-              <div className="flex h-full flex-col items-center justify-center gap-3 rounded-2xl border border-dashed text-center text-sm text-muted-foreground">
-                <Loader2 className="h-6 w-6 animate-spin" aria-hidden />
-                代码写入中，内容足够后会自动渲染预览
-              </div>
+              <EmptyPane busy={busy} text={busy ? '正在构建，执行 Preview.build 后这里会显示应用' : '应用构建后会在这里显示预览'} />
             )}
           </div>
         </section>
       </div>
+    </div>
+  );
+}
+
+function EmptyPane({ busy, text }: { busy: boolean; text: string }) {
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 rounded-2xl border border-dashed px-6 text-center text-sm text-muted-foreground">
+      {busy ? <Loader2 className="h-6 w-6 animate-spin" aria-hidden /> : <Sparkles className="h-6 w-6" aria-hidden />}
+      {text}
     </div>
   );
 }
@@ -508,7 +471,7 @@ function AgentHeader({ working = false }: { working?: boolean }) {
   );
 }
 
-function MessageBubble({ message, onRetry }: { message: ChatMessage; onRetry?: () => void }) {
+function MessageBlock({ message, onRetry }: { message: ChatMessage; onRetry?: () => void }) {
   if (message.role === 'user') {
     return (
       <div className="ml-auto max-w-[85%] whitespace-pre-wrap rounded-2xl bg-primary px-3.5 py-2.5 text-[14px] leading-relaxed text-primary-foreground">
@@ -519,22 +482,8 @@ function MessageBubble({ message, onRetry }: { message: ChatMessage; onRetry?: (
   return (
     <div className="space-y-2.5 text-[14px] leading-relaxed">
       <AgentHeader />
-      {message.steps && message.steps.length > 0 && <ProcessTimeline steps={message.steps} durationMs={message.durationMs} />}
+      {message.events && message.events.length > 0 && <AgentEvents events={message.events} durationMs={message.durationMs} />}
       <p className={cn('whitespace-pre-wrap', message.error && 'rounded-lg border border-destructive/50 p-2.5 text-destructive')}>{message.content}</p>
-      {message.actions && message.actions.length > 0 && (
-        <ul className="space-y-1.5">
-          {message.actions.map((a, i) => {
-            const Icon = ACTION_ICON[a.type];
-            return (
-              <li key={i} className="flex items-center gap-2 rounded-lg bg-background px-2.5 py-1.5 text-xs">
-                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                <span className="min-w-0 flex-1 truncate">{a.label}</span>
-                {a.type !== 'notice' && <Check className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />}
-              </li>
-            );
-          })}
-        </ul>
-      )}
       {onRetry && (
         <Button size="sm" variant="outline" className="rounded-full !bg-transparent" onClick={onRetry}>
           <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden />

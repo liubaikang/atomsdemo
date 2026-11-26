@@ -7,22 +7,32 @@ export interface AgentAction {
   label: string;
 }
 
-export type StepStatus = 'pending' | 'running' | 'done' | 'error';
+export type StepStatus = 'running' | 'done' | 'error';
 
-export interface ProcessStep {
+/** One real tool execution performed by the backend agent. */
+export interface AgentEvent {
+  thought: string;
+  tool: string;
   label: string;
   status: StepStatus;
   detail?: string;
-  items?: string[];
+  observation?: string;
 }
 
 export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   actions?: AgentAction[];
-  steps?: ProcessStep[];
+  events?: AgentEvent[];
   durationMs?: number;
   error?: boolean;
+}
+
+export interface ProjectFile {
+  id: number;
+  project_id: number;
+  path: string;
+  content?: string | null;
 }
 
 export interface Project {
@@ -115,7 +125,16 @@ export const projectsApi = {
     return res.data as Project;
   },
   async remove(id: number): Promise<void> {
+    const files = await filesApi.list(id).catch(() => [] as ProjectFile[]);
+    await Promise.all(files.map((f) => client.entities.project_files.delete({ id: String(f.id) })));
     await client.entities.projects.delete({ id: String(id) });
+  },
+};
+
+export const filesApi = {
+  async list(projectId: number): Promise<ProjectFile[]> {
+    const res = await client.entities.project_files.query({ query: { project_id: projectId }, sort: 'path', limit: 200 });
+    return (res.data?.items ?? []) as ProjectFile[];
   },
 };
 
