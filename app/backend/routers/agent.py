@@ -57,7 +57,7 @@ def _insufficient_balance_error() -> HTTPException:
         status_code=402,
         detail={
             "code": INSUFFICIENT_BALANCE_CODE,
-            "message": "AI 余额不足，模型无法继续执行。请为 Cloud & AI 钱包充值后重试。",
+            "message": "当前 Atoms 账号的 AI 余额不足，模型无法继续执行。本应用直接复用 Atoms 的模型能力，请在 Atoms 的 Cloud & AI 钱包充值后重试。",
             "topup_url": WALLET_TOPUP_URL,
             "help_url": WALLET_HELP_URL,
         },

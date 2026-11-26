@@ -509,10 +509,10 @@ function BalanceNotice({ message, onRetry }: { message: ChatMessage; onRetry?: (
         <div className="min-w-0 flex-1">
           <p className="font-semibold">AI 余额不足，执行已暂停</p>
           <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">
-            模型请求被平台拒绝（{INSUFFICIENT_BALANCE}），这不是项目代码的问题。为 Cloud & AI 钱包充值后，点击“充值后重试”即可从这条需求继续执行，已完成的文件不会丢失。
+            本应用直接使用当前 Atoms 账号的模型能力，无需单独注册模型或另外充值。此次请求因该账号的 AI 余额不足被拒绝（{INSUFFICIENT_BALANCE}），不是项目代码的问题。在 Atoms 的 Cloud & AI 钱包充值后，点击“充值后重试”即可从这条需求继续执行，已完成的文件不会丢失。
           </p>
           <ol className="mt-2 list-decimal space-y-0.5 pl-4 text-[13px] leading-relaxed text-muted-foreground">
-            <li>打开 Atoms 设置中的 Cloud & AI 钱包并充值</li>
+            <li>打开当前 Atoms 账号设置中的 Cloud & AI 钱包并充值</li>
             <li>免费版用户需先升级到 Pro 或 Max 才能充值</li>
             <li>回到这里重试本次执行</li>
           </ol>
@@ -520,7 +520,7 @@ function BalanceNotice({ message, onRetry }: { message: ChatMessage; onRetry?: (
             <Button asChild size="sm" className="rounded-full">
               <a href={message.topupUrl || DEFAULT_TOPUP_URL} target="_blank" rel="noreferrer">
                 <Wallet className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-                前往充值
+                前往 Atoms 钱包充值
               </a>
             </Button>
             {onRetry && (
