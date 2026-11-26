@@ -1,0 +1,79 @@
+{
+  "status": "success",
+  "results": [
+    {
+      "status": "success",
+      "filename": "homepage-reference.png",
+      "url": "https://mgx-backend-cdn.metadl.com/generate/images/1674616/2026-11-26/3ek76ficamra/homepage-reference.png",
+      "path": "https://mgx-backend-cdn.metadl.com/generate/images/1674616/2026-11-26/3ek76ficamra/homepage-reference.png",
+      "absolute_path": "https://mgx-backend-cdn.metadl.com/generate/images/1674616/2026-11-26/3ek76ficamra/homepage-reference.png",
+      "requested_size": "1536x1024",
+      "size": "1536x1024",
+      "size_adjustments": []
+    },
+    {
+      "status": "success",
+      "filename": "logo-mark.png",
+      "url": "https://mgx-backend-cdn.metadl.com/generate/images/1674616/2026-11-26/3ek76sicamqq/logo-mark.png",
+      "path": "https://mgx-backend-cdn.metadl.com/generate/images/1674616/2026-11-26/3ek76sicamqq/logo-mark.png",
+      "absolute_path": "https://mgx-backend-cdn.metadl.com/generate/images/1674616/2026-11-26/3ek76sicamqq/logo-mark.png",
+      "requested_size": "1024x1024",
+      "size": "1024x1024",
+      "size_adjustments": []
+    },
+    {
+      "status": "success",
+      "filename": "hero-ambient-texture.jpg",
+      "url": "https://mgx-backend-cdn.metadl.com/generate/images/1674616/2026-11-26/3ek767qcamqa/hero-ambient-texture.png",
+      "path": "https://mgx-backend-cdn.metadl.com/generate/images/1674616/2026-11-26/3ek767qcamqa/hero-ambient-texture.png",
+      "absolute_path": "https://mgx-backend-cdn.metadl.com/generate/images/1674616/2026-11-26/3ek767qcamqa/hero-ambient-texture.png",
+      "requested_size": "1536x864",
+      "size": "1536x864",
+      "size_adjustments": []
+    },
+    {
+      "status": "success",
+      "filename": "showcase-pomodoro.jpg",
+      "url": "https://mgx-backend-cdn.metadl.com/generate/images/1674616/2026-11-26/3ek77nqcampa/showcase-pomodoro.png",
+      "path": "https://mgx-backend-cdn.metadl.com/generate/images/1674616/2026-11-26/3ek77nqcampa/showcase-pomodoro.png",
+      "absolute_path": "https://mgx-backend-cdn.metadl.com/generate/images/1674616/2026-11-26/3ek77nqcampa/showcase-pomodoro.png",
+      "requested_size": "1280x800",
+      "size": "1280x800",
+      "size_adjustments": []
+    },
+    {
+      "status": "success",
+      "filename": "showcase-expense.jpg",
+      "url": "https://mgx-backend-cdn.metadl.com/generate/images/1674616/2026-11-26/3ek772qcamsa/showcase-expense.png",
+      "path": "https://mgx-backend-cdn.metadl.com/generate/images/1674616/2026-11-26/3ek772qcamsa/showcase-expense.png",
+      "absolute_path": "https://mgx-backend-cdn.metadl.com/generate/images/1674616/2026-11-26/3ek772qcamsa/showcase-expense.png",
+      "requested_size": "1280x800",
+      "size": "1280x800",
+      "size_adjustments": []
+    },
+    {
+      "status": "success",
+      "filename": "showcase-event.jpg",
+      "url": "https://mgx-backend-cdn.metadl.com/generate/images/1674616/2026-11-26/3elaahicamrq/showcase-event.png",
+      "path": "https://mgx-backend-cdn.metadl.com/generate/images/1674616/2026-11-26/3elaahicamrq/showcase-event.png",
+      "absolute_path": "https://mgx-backend-cdn.metadl.com/generate/images/1674616/2026-11-26/3elaahicamrq/showcase-event.png",
+      "requested_size": "1280x800",
+      "size": "1280x800",
+      "size_adjustments": []
+    },
+    {
+      "status": "success",
+      "filename": "feature-builder-desk.jpg",
+      "url": "https://mgx-backend-cdn.metadl.com/generate/images/1674616/2026-11-26/3elaauicamra/feature-builder-desk.png",
+      "path": "https://mgx-backend-cdn.metadl.com/generate/images/1674616/2026-11-26/3elaauicamra/feature-builder-desk.png",
+      "absolute_path": "https://mgx-backend-cdn.metadl.com/generate/images/1674616/2026-11-26/3elaauicamra/feature-builder-desk.png",
+      "requested_size": "1280x960",
+      "size": "1280x960",
+      "size_adjustments": []
+    }
+  ],
+  "success_count": 7,
+  "failed_count": 0,
+  "running_count": 0,
+  "message": "Generated 7/7 images total"
+}

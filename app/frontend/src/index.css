@@ -1,0 +1,106 @@
+@import url('https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:wght@400;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Noto+Sans+SC:wght@400;500;700;900&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --shadow-2xs: 0 1px 2px 0 rgb(0 0 0 / 0.03);
+    --shadow-xs: 0 1px 3px 0 rgb(0 0 0 / 0.05);
+    --shadow-sm: 0 2px 8px -2px rgb(0 0 0 / 0.08);
+    --shadow: 0 4px 16px -4px rgb(0 0 0 / 0.10);
+    --shadow-md: 0 8px 24px -6px rgb(0 0 0 / 0.12);
+    --shadow-lg: 0 16px 40px -8px rgb(0 0 0 / 0.16);
+    --shadow-xl: 0 24px 64px -12px rgb(0 0 0 / 0.20);
+    --shadow-2xl: 0 40px 96px -16px rgb(0 0 0 / 0.28);
+    --font-sans: 'Roboto', ui-sans-serif, system-ui, sans-serif;
+    --font-serif: 'Libre Caslon Text', ui-serif, Georgia, serif;
+    --font-mono: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    --background: 66 24% 90%;
+    --foreground: 0 0% 8%;
+    --card: 80 20% 96%;
+    --card-foreground: 0 0% 8%;
+    --popover: 80 20% 96%;
+    --popover-foreground: 0 0% 8%;
+    --primary: 0 0% 8%;
+    --primary-foreground: 66 24% 92%;
+    --secondary: 66 14% 84%;
+    --secondary-foreground: 0 0% 8%;
+    --muted: 66 14% 84%;
+    --muted-foreground: 40 4% 40%;
+    --accent: 351 85% 63%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 60 8% 78%;
+    --input: 60 8% 78%;
+    --ring: 351 85% 63%;
+    --radius: 1rem;
+
+    --sidebar-background: 0 0% 98%;
+    --sidebar-foreground: 240 5.3% 26.1%;
+    --sidebar-primary: 240 5.9% 10%;
+    --sidebar-primary-foreground: 0 0% 98%;
+    --sidebar-accent: 240 4.8% 95.9%;
+    --sidebar-accent-foreground: 240 5.9% 10%;
+    --sidebar-border: 220 13% 91%;
+    --sidebar-ring: 217.2 91.2% 59.8%;
+  }
+
+  .dark {
+    --shadow-2xs: 0 1px 2px 0 rgb(0 0 0 / 0.20);
+    --shadow-xs: 0 1px 3px 0 rgb(0 0 0 / 0.30);
+    --shadow-sm: 0 2px 8px -2px rgb(0 0 0 / 0.40);
+    --shadow: 0 4px 16px -4px rgb(0 0 0 / 0.50);
+    --shadow-md: 0 8px 24px -6px rgb(0 0 0 / 0.55);
+    --shadow-lg: 0 16px 40px -8px rgb(0 0 0 / 0.60);
+    --shadow-xl: 0 24px 64px -12px rgb(0 0 0 / 0.70);
+    --shadow-2xl: 0 40px 96px -16px rgb(0 0 0 / 0.80);
+
+    --background: 0 0% 8%;
+    --foreground: 66 24% 90%;
+    --card: 0 0% 12%;
+    --card-foreground: 66 24% 90%;
+    --popover: 0 0% 12%;
+    --popover-foreground: 66 24% 90%;
+    --primary: 66 24% 90%;
+    --primary-foreground: 0 0% 8%;
+    --secondary: 0 0% 16%;
+    --secondary-foreground: 66 24% 90%;
+    --muted: 0 0% 16%;
+    --muted-foreground: 66 8% 62%;
+    --accent: 351 85% 63%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 62% 45%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 0 0% 20%;
+    --input: 0 0% 20%;
+    --ring: 351 85% 63%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee,
+  .animate-marquee-slow {
+    animation: none !important;
+  }
+}

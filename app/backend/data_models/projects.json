@@ -1,0 +1,60 @@
+{
+  "title": "projects",
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "integer"
+    },
+    "name": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "format": "text"
+    },
+    "html_code": {
+      "type": "string",
+      "format": "text"
+    },
+    "messages_json": {
+      "type": "string",
+      "format": "text"
+    },
+    "is_published": {
+      "type": "boolean"
+    },
+    "slug": {
+      "type": "string"
+    },
+    "published_html": {
+      "type": "string",
+      "format": "text"
+    },
+    "published_at": {
+      "type": "string"
+    },
+    "author_name": {
+      "type": "string"
+    },
+    "user_id": {
+      "type": "string",
+      "description": "System-managed owner user ID"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "read_only": true
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time",
+      "read_only": true
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "user_id"
+  ],
+  "create_only": true
+}
