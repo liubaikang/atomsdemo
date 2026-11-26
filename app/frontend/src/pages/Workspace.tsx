@@ -14,9 +14,13 @@ import {
   RefreshCw,
   Rocket,
   Settings2,
+  Share2,
   Smartphone,
   Sparkles,
+  TerminalSquare,
 } from 'lucide-react';
+import ExecutionLog from '@/components/ExecutionLog';
+import { ASSETS } from '@/lib/assets';
 import { toast } from 'sonner';
 import Logo from '@/components/Logo';
 import PromptComposer from '@/components/PromptComposer';
@@ -42,11 +46,12 @@ import {
 } from '@/lib/projects';
 import { cn } from '@/lib/utils';
 
-type Tab = 'preview' | 'code' | 'publish';
+type Tab = 'preview' | 'code' | 'terminal' | 'publish';
 
 const TABS: { id: Tab; label: string; icon: typeof Eye }[] = [
   { id: 'preview', label: '预览', icon: Eye },
   { id: 'code', label: '代码', icon: Code2 },
+  { id: 'terminal', label: '终端', icon: TerminalSquare },
   { id: 'publish', label: '发布配置', icon: Settings2 },
 ];
 
@@ -306,7 +311,28 @@ export default function Workspace() {
             已发布
           </span>
         )}
-        <Button className="ml-auto rounded-full px-4" size="sm" onClick={() => setTab('publish')}>
+        <Button
+          variant="outline"
+          size="sm"
+          className="ml-auto rounded-full !bg-transparent px-4"
+          onClick={async () => {
+            if (!published || !project.slug) {
+              toast.message('发布后即可分享链接');
+              setTab('publish');
+              return;
+            }
+            try {
+              await navigator.clipboard.writeText(publicUrl(project.slug));
+              toast.success('分享链接已复制');
+            } catch {
+              toast.error('复制失败，请在发布配置中手动复制');
+            }
+          }}
+        >
+          <Share2 className="mr-1.5 h-4 w-4" aria-hidden />
+          分享
+        </Button>
+        <Button className="rounded-full px-4" size="sm" onClick={() => setTab('publish')}>
           <Globe className="mr-1.5 h-4 w-4" aria-hidden />
           {published ? '发布管理' : '发布'}
         </Button>
@@ -337,7 +363,8 @@ export default function Workspace() {
               <MessageBubble key={i} message={m} onRetry={i === messages.length - 1 && m.error ? retry : undefined} />
             ))}
             {live && (
-              <div className="space-y-2.5 rounded-2xl border bg-card p-3.5 text-[14px] leading-relaxed">
+              <div className="space-y-2.5 text-[14px] leading-relaxed">
+                <AgentHeader working />
                 {live.intro && <p className="whitespace-pre-wrap">{live.intro}</p>}
                 <ProcessTimeline steps={liveSteps(live, !project.html_code)} live />
                 {live.writingCode && (
@@ -416,7 +443,9 @@ export default function Workspace() {
           </div>
 
           <div className="min-h-0 flex-1 p-3">
-            {tab === 'publish' ? (
+            {tab === 'terminal' ? (
+              <ExecutionLog messages={messages} liveSteps={live ? liveSteps(live, !project.html_code) : null} />
+            ) : tab === 'publish' ? (
               <PublishSettings
                 project={project}
                 defaultAuthor={defaultAuthor}
@@ -434,13 +463,24 @@ export default function Workspace() {
             ) : tab === 'code' ? (
               <CodeViewer code={shownCode} writing={Boolean(live?.writingCode && !live.codeDone)} />
             ) : previewHtml ? (
-              <div className={cn('mx-auto h-full', device === 'mobile' ? 'max-w-[390px]' : 'w-full')}>
+              <div className={cn('mx-auto flex h-full flex-col overflow-hidden rounded-2xl border bg-card shadow-sm', device === 'mobile' ? 'max-w-[390px]' : 'w-full')}>
+                <div className="flex items-center gap-2 border-b px-3 py-2">
+                  <span className="flex gap-1" aria-hidden>
+                    <span className="h-2.5 w-2.5 rounded-full bg-muted-foreground/30" />
+                    <span className="h-2.5 w-2.5 rounded-full bg-muted-foreground/30" />
+                    <span className="h-2.5 w-2.5 rounded-full bg-muted-foreground/30" />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate rounded-full bg-background px-3 py-1 font-mono text-[11px] text-muted-foreground">
+                    {published && project.slug ? `${window.location.host}/p/${project.slug}` : `${window.location.host}/preview/${project.id}`}
+                  </span>
+                  {liveHtml && <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" aria-label="实时构建中" />}
+                </div>
                 <iframe
                   key={liveHtml ? 'live' : previewKey}
                   title={`${project.name} 预览`}
                   srcDoc={previewHtml}
                   sandbox="allow-scripts allow-forms allow-modals allow-popups"
-                  className="h-full w-full rounded-2xl border bg-white shadow-sm"
+                  className="min-h-0 w-full flex-1 border-0 bg-white"
                 />
               </div>
             ) : (
@@ -456,6 +496,18 @@ export default function Workspace() {
   );
 }
 
+function AgentHeader({ working = false }: { working?: boolean }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary">
+        <img src={ASSETS.logo} alt="" className="h-4 w-4 invert" />
+      </span>
+      <span className="text-sm font-semibold">Atoms 工程师</span>
+      <span className="text-xs text-muted-foreground">{working ? '正在工作…' : 'AI 应用工程师'}</span>
+    </div>
+  );
+}
+
 function MessageBubble({ message, onRetry }: { message: ChatMessage; onRetry?: () => void }) {
   if (message.role === 'user') {
     return (
@@ -465,9 +517,10 @@ function MessageBubble({ message, onRetry }: { message: ChatMessage; onRetry?: (
     );
   }
   return (
-    <div className={cn('space-y-2.5 rounded-2xl border bg-card p-3.5 text-[14px] leading-relaxed', message.error && 'border-destructive/50')}>
+    <div className="space-y-2.5 text-[14px] leading-relaxed">
+      <AgentHeader />
       {message.steps && message.steps.length > 0 && <ProcessTimeline steps={message.steps} durationMs={message.durationMs} />}
-      <p className={cn('whitespace-pre-wrap', message.error && 'text-destructive')}>{message.content}</p>
+      <p className={cn('whitespace-pre-wrap', message.error && 'rounded-lg border border-destructive/50 p-2.5 text-destructive')}>{message.content}</p>
       {message.actions && message.actions.length > 0 && (
         <ul className="space-y-1.5">
           {message.actions.map((a, i) => {
