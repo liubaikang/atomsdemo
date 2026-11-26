@@ -26,6 +26,9 @@ export interface ChatMessage {
   events?: AgentEvent[];
   durationMs?: number;
   error?: boolean;
+  errorCode?: string;
+  topupUrl?: string;
+  helpUrl?: string;
 }
 
 export interface ProjectFile {
@@ -78,9 +81,31 @@ export interface PublicApp {
 
 type ProjectInput = Partial<Omit<Project, 'id' | 'created_at' | 'updated_at'>>;
 
+export interface ApiErrorInfo {
+  code?: string;
+  message: string;
+  topup_url?: string;
+  help_url?: string;
+}
+
+export const INSUFFICIENT_BALANCE = 'insufficient_ai_balance';
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const errorText = (e: any, fallback = '请求失败，请稍后重试'): string =>
-  e?.data?.detail || e?.response?.data?.detail || e?.message || fallback;
+const detailOf = (e: any): unknown => e?.data?.detail ?? e?.response?.data?.detail;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const errorInfo = (e: any, fallback = '请求失败，请稍后重试'): ApiErrorInfo => {
+  const detail = detailOf(e);
+  if (detail && typeof detail === 'object') {
+    const d = detail as Partial<ApiErrorInfo>;
+    return { ...d, message: typeof d.message === 'string' && d.message ? d.message : fallback };
+  }
+  if (typeof detail === 'string' && detail) return { message: detail };
+  return { message: e?.message || fallback };
+};
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const errorText = (e: any, fallback = '请求失败，请稍后重试'): string => errorInfo(e, fallback).message;
 
 export const parseMessages = (json?: string | null): ChatMessage[] => {
   if (!json) return [];

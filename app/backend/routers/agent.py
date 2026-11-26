@@ -28,6 +28,41 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/agent", tags=["agent"])
 
+INSUFFICIENT_BALANCE_CODE = "insufficient_ai_balance"
+WALLET_TOPUP_URL = "https://atoms.dev/dashboard?settings=cloudAiBalance"
+WALLET_HELP_URL = "https://help.atoms.dev/en/articles/12129567-ai-and-cloud-wallet"
+
+
+def _is_insufficient_balance(exc: BaseException) -> bool:
+    """Walks the exception chain looking for the gateway's insufficient_ai_balance code."""
+    seen: set[int] = set()
+    current: Optional[BaseException] = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if getattr(current, "code", None) == INSUFFICIENT_BALANCE_CODE:
+            return True
+        body = getattr(current, "body", None)
+        if isinstance(body, dict):
+            error = body.get("error", body)
+            if isinstance(error, dict) and error.get("code") == INSUFFICIENT_BALANCE_CODE:
+                return True
+        if INSUFFICIENT_BALANCE_CODE in str(current):
+            return True
+        current = current.__cause__ or current.__context__
+    return False
+
+
+def _insufficient_balance_error() -> HTTPException:
+    return HTTPException(
+        status_code=402,
+        detail={
+            "code": INSUFFICIENT_BALANCE_CODE,
+            "message": "AI 余额不足，模型无法继续执行。请为 Cloud & AI 钱包充值后重试。",
+            "topup_url": WALLET_TOPUP_URL,
+            "help_url": WALLET_HELP_URL,
+        },
+    )
+
 
 class Turn(BaseModel):
     role: Literal["user", "assistant"]
@@ -252,6 +287,9 @@ async def run_step(
         except HTTPException:
             raise
         except Exception as exc:
+            if _is_insufficient_balance(exc):
+                logger.warning("Agent model call rejected: insufficient AI balance")
+                raise _insufficient_balance_error() from exc
             logger.exception("Agent model call failed")
             raise HTTPException(status_code=502, detail="模型调用失败，请稍后重试") from exc
 

@@ -17,6 +17,7 @@ import {
   Sparkles,
   Square,
   TerminalSquare,
+  Wallet,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import Logo from '@/components/Logo';
@@ -32,8 +33,11 @@ import { autorunKey } from '@/hooks/useStartProject';
 import { agentStep, conversationOf, THINKING_EVENT, toEvent, type Turn } from '@/lib/agent';
 import { ASSETS } from '@/lib/assets';
 import {
+  errorInfo,
   errorText,
   filesApi,
+  INSUFFICIENT_BALANCE,
+  type ApiErrorInfo,
   parseMessages,
   projectsApi,
   publishApi,
@@ -139,7 +143,7 @@ export default function Workspace() {
       setLiveEvents([THINKING_EVENT]);
 
       let finalText = '';
-      let failure = '';
+      let failure: ApiErrorInfo | null = null;
       try {
         for (let step = 0; step < MAX_CLIENT_STEPS; step += 1) {
           if (stopRef.current) {
@@ -173,12 +177,28 @@ export default function Workspace() {
         }
         if (!finalText) finalText = '本轮执行步数已达上限，当前进度已保存，可以继续告诉我接下来要做什么。';
       } catch (e) {
-        failure = errorText(e, '执行失败');
-        events.push({ thought: '', tool: 'error', label: '执行中断', status: 'error', observation: failure });
+        failure = errorInfo(e, '执行失败');
+        const noBalance = failure.code === INSUFFICIENT_BALANCE;
+        events.push({
+          thought: '',
+          tool: 'error',
+          label: noBalance ? 'AI 余额不足，执行已暂停' : '执行中断',
+          status: 'error',
+          observation: noBalance ? `${INSUFFICIENT_BALANCE}：${failure.message}` : failure.message,
+        });
       }
 
       const reply: ChatMessage = failure
-        ? { role: 'assistant', content: failure, error: true, events, durationMs: Date.now() - startedAt }
+        ? {
+            role: 'assistant',
+            content: failure.message,
+            error: true,
+            errorCode: failure.code,
+            topupUrl: failure.topup_url,
+            helpUrl: failure.help_url,
+            events,
+            durationMs: Date.now() - startedAt,
+          }
         : { role: 'assistant', content: finalText, events, durationMs: Date.now() - startedAt };
       const finalMessages = [...withUser, reply];
       setMessages(finalMessages);
@@ -459,6 +479,52 @@ function EmptyPane({ busy, text }: { busy: boolean; text: string }) {
   );
 }
 
+const DEFAULT_TOPUP_URL = 'https://atoms.dev/dashboard?settings=cloudAiBalance';
+const DEFAULT_WALLET_HELP_URL = 'https://help.atoms.dev/en/articles/12129567-ai-and-cloud-wallet';
+
+function BalanceNotice({ message, onRetry }: { message: ChatMessage; onRetry?: () => void }) {
+  return (
+    <div role="alert" className="rounded-xl border border-destructive/50 bg-card p-4">
+      <div className="flex items-start gap-3">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+          <Wallet className="h-4 w-4" aria-hidden />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold">AI 余额不足，执行已暂停</p>
+          <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">
+            模型请求被平台拒绝（{INSUFFICIENT_BALANCE}），这不是项目代码的问题。为 Cloud & AI 钱包充值后，点击“充值后重试”即可从这条需求继续执行，已完成的文件不会丢失。
+          </p>
+          <ol className="mt-2 list-decimal space-y-0.5 pl-4 text-[13px] leading-relaxed text-muted-foreground">
+            <li>打开 Atoms 设置中的 Cloud & AI 钱包并充值</li>
+            <li>免费版用户需先升级到 Pro 或 Max 才能充值</li>
+            <li>回到这里重试本次执行</li>
+          </ol>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button asChild size="sm" className="rounded-full">
+              <a href={message.topupUrl || DEFAULT_TOPUP_URL} target="_blank" rel="noreferrer">
+                <Wallet className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                前往充值
+              </a>
+            </Button>
+            {onRetry && (
+              <Button size="sm" variant="outline" className="rounded-full !bg-transparent" onClick={onRetry}>
+                <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                充值后重试
+              </Button>
+            )}
+            <Button asChild size="sm" variant="ghost" className="rounded-full">
+              <a href={message.helpUrl || DEFAULT_WALLET_HELP_URL} target="_blank" rel="noreferrer">
+                <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                了解 Cloud & AI 钱包
+              </a>
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AgentHeader({ working = false }: { working?: boolean }) {
   return (
     <div className="flex items-center gap-2">
@@ -483,8 +549,12 @@ function MessageBlock({ message, onRetry }: { message: ChatMessage; onRetry?: ()
     <div className="space-y-2.5 text-[14px] leading-relaxed">
       <AgentHeader />
       {message.events && message.events.length > 0 && <AgentEvents events={message.events} durationMs={message.durationMs} />}
-      <p className={cn('whitespace-pre-wrap', message.error && 'rounded-lg border border-destructive/50 p-2.5 text-destructive')}>{message.content}</p>
-      {onRetry && (
+      {message.errorCode === INSUFFICIENT_BALANCE ? (
+        <BalanceNotice message={message} onRetry={onRetry} />
+      ) : (
+        <p className={cn('whitespace-pre-wrap', message.error && 'rounded-lg border border-destructive/50 p-2.5 text-destructive')}>{message.content}</p>
+      )}
+      {onRetry && message.errorCode !== INSUFFICIENT_BALANCE && (
         <Button size="sm" variant="outline" className="rounded-full !bg-transparent" onClick={onRetry}>
           <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
           重试
