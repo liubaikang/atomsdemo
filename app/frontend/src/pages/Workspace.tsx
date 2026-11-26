@@ -1,15 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, Code2, Eye, Globe, Loader2, Pencil, RefreshCw, Rocket, Sparkles } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  Code2,
+  ExternalLink,
+  Eye,
+  Globe,
+  Loader2,
+  Monitor,
+  Pencil,
+  RefreshCw,
+  Rocket,
+  Smartphone,
+  Sparkles,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import Logo from '@/components/Logo';
 import PromptComposer from '@/components/PromptComposer';
 import PublishDialog from '@/components/PublishDialog';
+import ProcessTimeline from '@/components/ProcessTimeline';
 import { FullLoader, LoginPrompt } from '@/components/LoginGate';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { autorunKey } from '@/hooks/useStartProject';
-import { buildAgentMessages, parseReply, runAgent, streamingView } from '@/lib/agent';
+import { buildAgentMessages, liveSteps, parseReply, runAgent, streamingView } from '@/lib/agent';
 import {
   errorText,
   parseMessages,
@@ -18,6 +33,7 @@ import {
   publicUrl,
   type AgentAction,
   type ChatMessage,
+  type ProcessStep,
   type Project,
 } from '@/lib/projects';
 import { cn } from '@/lib/utils';
@@ -42,6 +58,9 @@ export default function Workspace() {
   const [previewKey, setPreviewKey] = useState(0);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
+  const [liveHtml, setLiveHtml] = useState<string | null>(null);
+  const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop');
+  const lastRender = useRef(0);
   const projectRef = useRef<Project | null>(null);
   const autoran = useRef(false);
   const scroller = useRef<HTMLDivElement>(null);
@@ -94,26 +113,54 @@ export default function Workspace() {
       const current = projectRef.current;
       if (!current) return;
       const history: ChatMessage[] = [...base, { role: 'user', content: prompt }];
+      const firstBuild = !current.html_code;
+      const startedAt = Date.now();
+      let lastRaw = '';
       setMessages(history);
       setStreaming('');
+      setLiveHtml(null);
+      lastRender.current = 0;
       try {
-        const raw = await runAgent(buildAgentMessages(history, current.html_code || ''), (acc) => setStreaming(acc));
+        const raw = await runAgent(buildAgentMessages(history, current.html_code || ''), (acc) => {
+          lastRaw = acc;
+          setStreaming(acc);
+          const view = streamingView(acc);
+          const now = Date.now();
+          if (view.writingCode && view.code.length > 300 && (view.codeDone || now - lastRender.current > 900)) {
+            lastRender.current = now;
+            setLiveHtml(view.code);
+            setTab('preview');
+          }
+        });
         const parsed = parseReply(raw);
         const actions: AgentAction[] = [];
         const patch: Partial<Project> = {};
+        const steps: ProcessStep[] = [
+          { label: '分析需求', status: 'done', detail: parsed.text.split('\n')[0]?.slice(0, 40) || undefined },
+        ];
+        if (parsed.plan.length) steps.push({ label: '制定实现计划', status: 'done', items: parsed.plan });
         if (parsed.html) {
+          const lines = parsed.html.split('\n').length;
           patch.html_code = parsed.html;
-          actions.push({ type: 'code', label: `已更新应用代码 · ${parsed.html.split('\n').length} 行` });
+          steps.push({ label: firstBuild ? '创建 index.html' : '修改 index.html', status: 'done', detail: `${lines} 行代码` });
+          actions.push({ type: 'code', label: `已${firstBuild ? '生成' : '更新'}应用代码 · ${lines} 行` });
         }
         if (parsed.rename && parsed.rename !== current.name) {
           patch.name = parsed.rename;
+          steps.push({ label: '重命名项目', status: 'done', detail: parsed.rename });
           actions.push({ type: 'rename', label: `项目已命名为「${parsed.rename}」` });
         }
         const reply: ChatMessage = {
           role: 'assistant',
           content: parsed.text || (parsed.html ? '应用已生成，右侧可以直接预览和试用。' : '好的。'),
           actions,
+          steps,
         };
+        if (parsed.html) {
+          steps.push({ label: '保存到项目', status: 'done' });
+          steps.push({ label: '渲染预览', status: 'done', detail: '可在右侧或新窗口直接试用' });
+        }
+        reply.durationMs = Date.now() - startedAt;
         let finalMessages = [...history, reply];
         await persist({ ...patch, messages_json: JSON.stringify(finalMessages) });
         if (parsed.html) {
@@ -123,18 +170,29 @@ export default function Workspace() {
         if (parsed.publish) {
           try {
             const result = await publishNow();
+            steps.push({ label: '发布应用', status: 'done', detail: `/p/${result.slug}` });
             reply.actions = [...actions, { type: 'publish', label: `已发布：/p/${result.slug}` }];
           } catch (e) {
+            steps.push({ label: '发布应用', status: 'error', detail: errorText(e) });
             reply.actions = [...actions, { type: 'notice', label: `发布未完成：${errorText(e)}` }];
           }
+          reply.durationMs = Date.now() - startedAt;
           finalMessages = [...history, reply];
           await persist({ messages_json: JSON.stringify(finalMessages) });
         }
         setMessages(finalMessages);
       } catch (e) {
-        setMessages([...history, { role: 'assistant', content: errorText(e, '模型调用失败'), error: true }]);
+        const partial = liveSteps(streamingView(lastRaw), firstBuild).map((s) =>
+          s.status === 'running' ? { ...s, status: 'error' as const } : s,
+        );
+        if (!partial.some((s) => s.status === 'error')) partial.push({ label: '保存到项目', status: 'error' });
+        setMessages([
+          ...history,
+          { role: 'assistant', content: errorText(e, '模型调用失败'), error: true, steps: partial, durationMs: Date.now() - startedAt },
+        ]);
       } finally {
         setStreaming(null);
+        setLiveHtml(null);
       }
     },
     [persist, publishNow],
@@ -247,12 +305,17 @@ export default function Workspace() {
               <MessageBubble key={i} message={m} onRetry={i === messages.length - 1 && m.error ? retry : undefined} />
             ))}
             {live && (
-              <div className="max-w-[92%] rounded-2xl border bg-card p-3.5 text-[14px] leading-relaxed">
-                {live.text && <p className="whitespace-pre-wrap">{live.text}</p>}
-                <p className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-                  {live.writingCode ? `正在编写应用代码 · ${live.lines} 行` : '模型思考中…'}
-                </p>
+              <div className="max-w-[92%] space-y-2.5 rounded-2xl border bg-card p-3.5 text-[14px] leading-relaxed">
+                {live.intro && <p className="whitespace-pre-wrap">{live.intro}</p>}
+                <ProcessTimeline steps={liveSteps(live, !project.html_code)} live />
+                {live.writingCode && (
+                  <pre
+                    aria-label="正在写入的代码"
+                    className="max-h-32 overflow-hidden rounded-lg bg-primary p-2.5 font-mono text-[11px] leading-relaxed text-primary-foreground/85"
+                  >
+                    <code>{live.code.split('\n').slice(-8).join('\n')}</code>
+                  </pre>
+                )}
               </div>
             )}
           </div>
@@ -285,29 +348,71 @@ export default function Workspace() {
                 {t === 'preview' ? '预览' : '代码'}
               </button>
             ))}
-            {tab === 'preview' && project.html_code && (
-              <Button variant="ghost" size="icon" className="ml-auto h-8 w-8" onClick={() => setPreviewKey((k) => k + 1)} aria-label="刷新预览">
-                <RefreshCw className="h-4 w-4" />
-              </Button>
+            {liveHtml && (
+              <span className="ml-2 inline-flex items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" aria-hidden />
+                实时构建中
+              </span>
             )}
+            <div className="ml-auto flex items-center gap-1">
+              {tab === 'preview' && (
+                <>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8"
+                    aria-pressed={device === 'desktop'}
+                    onClick={() => setDevice('desktop')}
+                    aria-label="桌面端预览"
+                  >
+                    <Monitor className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8"
+                    aria-pressed={device === 'mobile'}
+                    onClick={() => setDevice('mobile')}
+                    aria-label="手机端预览"
+                  >
+                    <Smartphone className="h-4 w-4" />
+                  </Button>
+                </>
+              )}
+              {project.html_code && !liveHtml && (
+                <>
+                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => setPreviewKey((k) => k + 1)} aria-label="刷新预览">
+                    <RefreshCw className="h-4 w-4" />
+                  </Button>
+                  <Button asChild variant="outline" size="sm" className="ml-1 h-8 rounded-full !bg-transparent">
+                    <a href={`/preview/${project.id}`} target="_blank" rel="noreferrer">
+                      <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                      新窗口预览
+                    </a>
+                  </Button>
+                </>
+              )}
+            </div>
           </div>
           <div className="min-h-0 flex-1 p-3">
-            {!project.html_code ? (
+            {!project.html_code && !liveHtml ? (
               <div className="flex h-full flex-col items-center justify-center gap-3 rounded-2xl border border-dashed text-center text-sm text-muted-foreground">
                 {busy ? <Loader2 className="h-6 w-6 animate-spin" aria-hidden /> : <Sparkles className="h-6 w-6" aria-hidden />}
-                {busy ? '模型正在为你搭建应用…' : '应用生成后会在这里实时预览'}
+                {busy ? '模型正在分析需求，写代码时这里会边写边预览…' : '应用生成后会在这里实时预览'}
               </div>
             ) : tab === 'preview' ? (
-              <iframe
-                key={previewKey}
-                title={`${project.name} 预览`}
-                srcDoc={project.html_code}
-                sandbox="allow-scripts allow-forms allow-modals allow-popups"
-                className="h-full w-full rounded-2xl border bg-white shadow-sm"
-              />
+              <div className={cn('mx-auto h-full', device === 'mobile' ? 'max-w-[390px]' : 'w-full')}>
+                <iframe
+                  key={liveHtml ? 'live' : previewKey}
+                  title={`${project.name} 预览`}
+                  srcDoc={liveHtml ?? project.html_code ?? ''}
+                  sandbox="allow-scripts allow-forms allow-modals allow-popups"
+                  className="h-full w-full rounded-2xl border bg-white shadow-sm"
+                />
+              </div>
             ) : (
               <pre className="h-full overflow-auto rounded-2xl border bg-primary p-4 font-mono text-xs leading-relaxed text-primary-foreground">
-                <code>{project.html_code}</code>
+                <code>{liveHtml ?? project.html_code}</code>
               </pre>
             )}
           </div>
@@ -336,7 +441,8 @@ function MessageBubble({ message, onRetry }: { message: ChatMessage; onRetry?: (
     );
   }
   return (
-    <div className={cn('max-w-[92%] rounded-2xl border bg-card p-3.5 text-[14px] leading-relaxed', message.error && 'border-destructive/50')}>
+    <div className={cn('max-w-[92%] space-y-2.5 rounded-2xl border bg-card p-3.5 text-[14px] leading-relaxed', message.error && 'border-destructive/50')}>
+      {message.steps && message.steps.length > 0 && <ProcessTimeline steps={message.steps} durationMs={message.durationMs} />}
       <p className={cn('whitespace-pre-wrap', message.error && 'text-destructive')}>{message.content}</p>
       {message.actions && message.actions.length > 0 && (
         <ul className="mt-2.5 space-y-1.5">

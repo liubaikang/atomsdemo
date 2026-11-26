@@ -7,10 +7,21 @@ export interface AgentAction {
   label: string;
 }
 
+export type StepStatus = 'pending' | 'running' | 'done' | 'error';
+
+export interface ProcessStep {
+  label: string;
+  status: StepStatus;
+  detail?: string;
+  items?: string[];
+}
+
 export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   actions?: AgentAction[];
+  steps?: ProcessStep[];
+  durationMs?: number;
   error?: boolean;
 }
 

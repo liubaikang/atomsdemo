@@ -1,23 +1,39 @@
 import { client } from './api';
-import type { ChatMessage } from './projects';
+import type { ChatMessage, ProcessStep } from './projects';
 
 export const AGENT_MODEL = 'gpt-5.5';
 
 export const SYSTEM_PROMPT = `你是 Atoms 平台里的 AI 应用工程师，帮助不会写代码的用户把想法做成可以直接运行的网页应用。
 
-回复规则：
-1. 先用简体中文简短说明你做了什么或接下来的建议（2-4 句，不要写代码说明书）。
-2. 当用户需要创建或修改应用时，输出一个完整的单文件 HTML（包含 <!DOCTYPE html>、内联 CSS 和 JavaScript），放在唯一一个 \`\`\`html 代码块中。必须是完整文件而不是片段；界面文案使用中文；可以引用公共 CDN（如 Tailwind CDN、Chart.js），数据用 localStorage 保存；页面要美观、响应式、功能真实可用。
-3. 你可以执行以下 Atoms 平台操作，每个操作单独写一行：
+回复格式（严格按顺序）：
+1. 第一行：用一句简体中文说明你理解的需求。
+2. 当需要创建或修改应用时，接着输出一行“实现计划：”，再用 3-5 个以“- ”开头的条目列出具体实现步骤（每条不超过 25 个字）。
+3. 然后输出一个完整的单文件 HTML（包含 <!DOCTYPE html>、内联 CSS 和 JavaScript），放在唯一一个 \`\`\`html 代码块中。必须是完整文件而不是片段；界面文案使用中文；可以引用公共 CDN（如 Tailwind CDN、Chart.js），数据用 localStorage 保存；页面要美观、响应式、功能真实可用。
+4. 代码块之后，用 1-2 句话总结完成的内容和可以继续优化的方向。
+5. 你可以执行以下 Atoms 平台操作，每个操作单独写一行，放在最后：
    - [[ATOMS:rename|新的项目名称]]：首次生成应用时，或用户要求改名时，给项目起一个简短的中文名称（不超过 12 个字）。
    - [[ATOMS:publish]]：仅当用户明确要求“发布/上线/分享链接”时使用，平台会把当前代码发布成公开链接。
-4. 如果用户只是提问或闲聊，不需要输出代码。
-5. 修改应用时，基于用户提供的“当前项目的完整代码”进行修改，并输出修改后的完整文件。`;
+6. 如果用户只是提问或闲聊，直接回答，不需要计划和代码。
+7. 修改应用时，基于用户提供的“当前项目的完整代码”进行修改，并输出修改后的完整文件。`;
 
 const ACTION_RE = /\[\[ATOMS:(rename|publish)(?:\|([^\]]*))?\]\]/g;
+const PLAN_ITEM_RE = /^\s*(?:[-*•]|\d+[.、)])\s+(.+)$/;
+const PLAN_HEAD_RE = /^\s*(?:#+\s*)?实现计划[:：]?\s*$/;
+
+function splitPlan(text: string) {
+  const plan: string[] = [];
+  const rest: string[] = [];
+  for (const line of text.split('\n')) {
+    const item = line.match(PLAN_ITEM_RE);
+    if (item) plan.push(item[1].replace(/\*\*/g, '').trim());
+    else if (!PLAN_HEAD_RE.test(line)) rest.push(line);
+  }
+  return { plan, text: rest.join('\n').trim() };
+}
 
 export interface ParsedReply {
   text: string;
+  plan: string[];
   html: string | null;
   rename: string | null;
   publish: boolean;
@@ -40,23 +56,66 @@ export function parseReply(raw: string): ParsedReply {
     if (match[1] === 'publish') publish = true;
   }
 
-  const text = raw
-    .replace(/```[\s\S]*?```/g, '')
-    .replace(ACTION_RE, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-
-  return { text, html: html || null, rename, publish };
+  const prose = raw.replace(/```[\s\S]*?```/g, '\n').replace(ACTION_RE, '');
+  const { plan, text } = splitPlan(prose);
+  return { text: text.replace(/\n{3,}/g, '\n\n').trim(), plan, html: html || null, rename, publish };
 }
 
-export function streamingView(raw: string) {
+export interface StreamState {
+  intro: string;
+  plan: string[];
+  writingCode: boolean;
+  codeDone: boolean;
+  code: string;
+  lines: number;
+}
+
+/** Interprets a partial streaming reply so the UI can show each stage of the build. */
+export function streamingView(raw: string): StreamState {
   const fence = raw.indexOf('```');
-  const head = fence >= 0 ? raw.slice(0, fence) : raw;
+  const head = (fence >= 0 ? raw.slice(0, fence) : raw).replace(ACTION_RE, '');
+  const { plan, text } = splitPlan(head);
+  let code = '';
+  let codeDone = false;
+  if (fence >= 0) {
+    const bodyStart = raw.indexOf('\n', fence);
+    if (bodyStart >= 0) {
+      const body = raw.slice(bodyStart + 1);
+      const close = body.indexOf('```');
+      codeDone = close >= 0;
+      code = codeDone ? body.slice(0, close) : body;
+    }
+  }
   return {
-    text: head.replace(ACTION_RE, '').trim(),
+    intro: text,
+    plan,
     writingCode: fence >= 0,
-    lines: fence >= 0 ? raw.slice(fence).split('\n').length : 0,
+    codeDone,
+    code,
+    lines: code ? code.split('\n').length : 0,
   };
+}
+
+/** Builds the visible step list for a reply that is still streaming. */
+export function liveSteps(view: StreamState, isFirstBuild: boolean): ProcessStep[] {
+  const hasText = Boolean(view.intro || view.plan.length || view.writingCode);
+  const steps: ProcessStep[] = [
+    { label: '分析需求', status: hasText ? 'done' : 'running', detail: view.intro.split('\n')[0] || undefined },
+  ];
+  if (!hasText) return steps;
+  steps.push({
+    label: '制定实现计划',
+    status: view.writingCode ? 'done' : 'running',
+    items: view.plan,
+  });
+  if (view.writingCode) {
+    steps.push({
+      label: isFirstBuild ? '创建 index.html' : '修改 index.html',
+      status: view.codeDone ? 'done' : 'running',
+      detail: `${view.lines} 行代码`,
+    });
+  }
+  return steps;
 }
 
 type AgentMessage = { role: 'system' | 'user' | 'assistant'; content: string };
