@@ -5,7 +5,6 @@ import {
   Code2,
   ExternalLink,
   Eye,
-  Globe,
   ListChecks,
   Loader2,
   Monitor,
@@ -26,6 +25,9 @@ import AgentEvents from '@/components/AgentEvents';
 import CodeViewer from '@/components/CodeViewer';
 import ExecutionLog from '@/components/ExecutionLog';
 import PublishSettings from '@/components/PublishSettings';
+import PublishPopover from '@/components/PublishPopover';
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { FullLoader, LoginPrompt } from '@/components/LoginGate';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
@@ -54,9 +56,9 @@ type Tab = 'preview' | 'code' | 'terminal' | 'publish';
 
 const TABS: { id: Tab; label: string; icon: typeof Eye }[] = [
   { id: 'preview', label: '预览', icon: Eye },
-  { id: 'code', label: '代码', icon: Code2 },
+  { id: 'code', label: '编辑器', icon: Code2 },
   { id: 'terminal', label: '终端', icon: TerminalSquare },
-  { id: 'publish', label: '发布配置', icon: Settings2 },
+  { id: 'publish', label: '发布设置', icon: Settings2 },
 ];
 
 const MAX_CLIENT_STEPS = 26;
@@ -82,6 +84,7 @@ export default function Workspace() {
   const autoran = useRef(false);
   const scroller = useRef<HTMLDivElement>(null);
 
+  const isMobile = useIsMobile();
   projectRef.current = project;
   const busy = liveEvents !== null;
   const defaultAuthor = user?.name || (user?.email ?? '').split('@')[0] || 'Atoms 用户';
@@ -266,7 +269,7 @@ export default function Workspace() {
 
   return (
     <div className="flex h-screen flex-col bg-background">
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b px-3 md:px-5">
+      <header className="flex h-12 shrink-0 items-center gap-3 border-b px-3">
         <Button asChild variant="ghost" size="icon" className="h-9 w-9">
           <Link to="/projects" aria-label="返回我的项目">
             <ArrowLeft className="h-4 w-4" />
@@ -310,7 +313,7 @@ export default function Workspace() {
         <Button
           variant="outline"
           size="sm"
-          className="ml-auto rounded-full !bg-transparent px-4"
+          className="ml-auto h-8 rounded-full !bg-transparent px-4"
           onClick={async () => {
             if (!published || !project.slug) {
               toast.message('发布后即可分享链接');
@@ -328,15 +331,13 @@ export default function Workspace() {
           <Share2 className="mr-1.5 h-4 w-4" aria-hidden />
           分享
         </Button>
-        <Button className="rounded-full px-4" size="sm" onClick={() => setTab('publish')}>
-          <Globe className="mr-1.5 h-4 w-4" aria-hidden />
-          {published ? '发布管理' : '发布'}
-        </Button>
+        <PublishPopover project={project} onPublish={publishNow} onOpenSettings={() => setTab('publish')} />
       </header>
 
-      <div className="grid min-h-0 flex-1 grid-rows-[1fr_60vh] lg:grid-cols-[440px_1fr] lg:grid-rows-1">
-        {/* Left: execution process */}
-        <section aria-label="执行过程" className="flex min-h-0 flex-col border-b lg:border-b-0 lg:border-r">
+      <ResizablePanelGroup key={isMobile ? 'v' : 'h'} direction={isMobile ? 'vertical' : 'horizontal'} className="min-h-0 flex-1">
+        <ResizablePanel defaultSize={isMobile ? 45 : 32} minSize={22} maxSize={60}>
+        {/* Left: conversation & execution process */}
+        <section aria-label="执行过程" className="flex h-full min-h-0 flex-col">
           <div className="flex items-center gap-2 border-b px-4 py-2.5 text-sm">
             <ListChecks className="h-4 w-4" aria-hidden />
             <span className="font-semibold">执行过程</span>
@@ -383,26 +384,15 @@ export default function Workspace() {
             />
           </div>
         </section>
-
-        {/* Right: preview / code / terminal / publish */}
-        <section aria-label="应用工作区" className="flex min-h-0 flex-col bg-muted/40">
-          <div className="flex items-center gap-1 border-b bg-background/60 px-3 py-2" role="tablist" aria-label="右侧视图">
-            {TABS.map(({ id: t, label, icon: Icon }) => (
-              <button
-                key={t}
-                type="button"
-                role="tab"
-                aria-selected={tab === t}
-                onClick={() => setTab(t)}
-                className={cn(
-                  'flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm transition-colors',
-                  tab === t ? 'bg-card font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                <Icon className="h-4 w-4" aria-hidden />
-                <span className="hidden sm:inline">{label}</span>
-              </button>
-            ))}
+        </ResizablePanel>
+        <ResizableHandle withHandle />
+        <ResizablePanel defaultSize={isMobile ? 55 : 68} minSize={35}>
+        {/* Right: workspace panel + vertical panel switcher */}
+        <div className="flex h-full min-h-0">
+        <section aria-label={TABS.find((t) => t.id === tab)?.label ?? '工作区'} className="flex min-w-0 flex-1 flex-col bg-muted/40">
+          <div className="flex h-11 shrink-0 items-center gap-2 border-b bg-background/60 px-3">
+            <span className="text-sm font-medium">{TABS.find((t) => t.id === tab)?.label}</span>
+            {tab === 'code' && <span className="text-xs tabular-nums text-muted-foreground">{codeFiles.length} 个文件</span>}
             {tab === 'preview' && (
               <div className="ml-auto flex items-center gap-1">
                 <Button variant="ghost" size="icon" className="h-8 w-8" aria-pressed={device === 'desktop'} onClick={() => setDevice('desktop')} aria-label="桌面端预览">
@@ -465,7 +455,34 @@ export default function Workspace() {
             )}
           </div>
         </section>
-      </div>
+        <nav aria-label="工作区面板" className="flex w-16 shrink-0 flex-col items-center gap-1 border-l bg-background py-3">
+          <div role="tablist" aria-orientation="vertical" aria-label="切换面板" className="flex flex-col items-center gap-1">
+            {TABS.map(({ id: t, label, icon: Icon }) => (
+              <button
+                key={t}
+                type="button"
+                role="tab"
+                aria-selected={tab === t}
+                onClick={() => setTab(t)}
+                className={cn(
+                  'flex w-14 flex-col items-center gap-1 rounded-lg px-1 py-2 text-[11px] leading-tight transition-colors',
+                  tab === t ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
+                )}
+              >
+                <span className="relative">
+                  <Icon className="h-[18px] w-[18px]" aria-hidden />
+                  {busy && (t === 'terminal' || (t === 'code' && touchedFile)) && (
+                    <span className="absolute -right-1 -top-1 h-1.5 w-1.5 animate-pulse rounded-full bg-accent" aria-hidden />
+                  )}
+                </span>
+                {label}
+              </button>
+            ))}
+          </div>
+        </nav>
+        </div>
+        </ResizablePanel>
+      </ResizablePanelGroup>
     </div>
   );
 }
