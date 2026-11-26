@@ -119,9 +119,18 @@ export const projectsApi = {
   },
 };
 
+export interface PublishConfig {
+  name?: string;
+  description?: string;
+  slug?: string;
+  author_name?: string;
+}
+
+export const SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{1,30})[a-z0-9]$/;
+
 export const publishApi = {
-  async publish(id: number): Promise<PublishResult> {
-    const res = await client.apiCall.invoke({ url: `/api/v1/publish/${id}`, method: 'POST', data: {} });
+  async publish(id: number, config: PublishConfig = {}): Promise<PublishResult> {
+    const res = await client.apiCall.invoke({ url: `/api/v1/publish/${id}`, method: 'POST', data: config });
     return res.data as PublishResult;
   },
   async unpublish(id: number): Promise<PublishResult> {

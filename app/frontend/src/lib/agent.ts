@@ -99,9 +99,9 @@ export function streamingView(raw: string): StreamState {
 /** Builds the visible step list for a reply that is still streaming. */
 export function liveSteps(view: StreamState, isFirstBuild: boolean): ProcessStep[] {
   const hasText = Boolean(view.intro || view.plan.length || view.writingCode);
-  const steps: ProcessStep[] = [
-    { label: '分析需求', status: hasText ? 'done' : 'running', detail: view.intro.split('\n')[0] || undefined },
-  ];
+  const steps: ProcessStep[] = [];
+  if (!isFirstBuild) steps.push({ label: '读取项目代码', status: 'done', detail: 'index.html' });
+  steps.push({ label: '分析需求', status: hasText ? 'done' : 'running', detail: view.intro.split('\n')[0] || undefined });
   if (!hasText) return steps;
   steps.push({
     label: '制定实现计划',

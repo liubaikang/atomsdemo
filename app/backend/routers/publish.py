@@ -1,3 +1,4 @@
+import re
 import secrets
 from datetime import datetime, timezone
 from typing import Optional
@@ -13,8 +14,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 router = APIRouter(prefix="/api/v1/publish", tags=["publish"])
 
+SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{1,30})[a-z0-9]$")
+
 
 class PublishRequest(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    slug: Optional[str] = None
     author_name: Optional[str] = None
 
 
@@ -58,11 +64,18 @@ async def _get_owned(db: AsyncSession, project_id: int, user_id: str) -> Project
     return item
 
 
+async def _slug_taken(db: AsyncSession, slug: str, exclude_id: int | None = None) -> bool:
+    statement = select(Projects.id).where(Projects.slug == slug)
+    if exclude_id is not None:
+        statement = statement.where(Projects.id != exclude_id)
+    result = await db.execute(statement.limit(1))
+    return result.scalar_one_or_none() is not None
+
+
 async def _unique_slug(db: AsyncSession) -> str:
     for _ in range(10):
         candidate = secrets.token_hex(4)
-        exists = await db.execute(select(Projects.id).where(Projects.slug == candidate))
-        if exists.scalar_one_or_none() is None:
+        if not await _slug_taken(db, candidate):
             return candidate
     raise HTTPException(status_code=500, detail="生成发布链接失败，请重试")
 
@@ -128,13 +141,30 @@ async def publish(
     item = await _get_owned(db, project_id, str(current_user.id))
     if not item.html_code or not item.html_code.strip():
         raise HTTPException(status_code=400, detail="项目还没有可发布的页面，先让 AI 生成应用")
-    if not item.slug:
+
+    requested_slug = (data.slug or "").strip().lower()
+    if requested_slug:
+        if not SLUG_RE.fullmatch(requested_slug):
+            raise HTTPException(
+                status_code=400, detail="链接后缀需为 3-32 位小写字母、数字或短横线，且不能以短横线开头或结尾"
+            )
+        if await _slug_taken(db, requested_slug, exclude_id=item.id):
+            raise HTTPException(status_code=409, detail="这个链接已被其他应用占用，换一个试试")
+        item.slug = requested_slug
+    elif not item.slug:
         item.slug = await _unique_slug(db)
+
+    if data.name and data.name.strip():
+        item.name = data.name.strip()[:40]
+    if data.description is not None:
+        item.description = data.description.strip()[:200]
+
     fallback_name = current_user.name or (current_user.email or "").split("@")[0] or "Atoms 用户"
+    author = (data.author_name or "").strip()[:40] or item.author_name or fallback_name
+    item.author_name = author
     item.published_html = item.html_code
     item.is_published = True
     item.published_at = datetime.now(timezone.utc).isoformat()
-    item.author_name = (data.author_name or "").strip()[:40] or fallback_name
     await db.commit()
     return _to_response(item)
 
