@@ -42,7 +42,7 @@ const VALUES = [
 
 function Eyebrow({ children, light = false }: { children: string; light?: boolean }) {
   return (
-    <p className={`text-xs font-medium uppercase tracking-[0.18em] ${light ? 'text-primary-foreground/70' : 'text-muted-foreground'}`}>
+    <p className={`text-[13px] font-medium uppercase tracking-[0.18em] ${light ? 'text-primary-foreground/80' : 'text-muted-foreground'}`}>
       {children}
     </p>
   );
@@ -159,14 +159,14 @@ export default function Index() {
         </section>
 
         {/* Showcase marquee */}
-        <section aria-labelledby="showcase-title" className="py-20 md:py-24">
+        <section aria-labelledby="showcase-title" className="py-14 md:py-20">
           <div className="reveal mx-auto max-w-[1240px] px-5 md:px-8">
             <Eyebrow>用 Atoms 做出来的</Eyebrow>
             <h2 id="showcase-title" className="mt-3 text-3xl font-bold tracking-tight md:text-[40px]">
               从一句话，到一个能用的应用
             </h2>
           </div>
-          <div className="group mt-10 space-y-4 overflow-hidden" tabIndex={0} aria-label="作品示例，可横向浏览">
+          <div className="group mt-8 space-y-4 overflow-hidden" tabIndex={0} aria-label="作品示例，可横向浏览">
             {[0, 1].map((row) => (
               <div
                 key={row}
@@ -186,7 +186,7 @@ export default function Index() {
         </section>
 
         {/* How it works */}
-        <section aria-labelledby="how-title" className="mx-auto max-w-[1240px] px-5 py-16 md:px-8 md:py-24">
+        <section aria-labelledby="how-title" className="mx-auto max-w-[1240px] px-5 py-14 md:px-8 md:py-20">
           <div className="grid items-center gap-10 md:grid-cols-[1fr_1.1fr] md:gap-14">
             <div className="reveal">
               <Eyebrow>工作方式</Eyebrow>
@@ -203,16 +203,20 @@ export default function Index() {
                       onClick={() => setActiveStep(i)}
                       onMouseEnter={() => setActiveStep(i)}
                       aria-expanded={activeStep === i}
-                      className="flex w-full gap-4 py-5 text-left"
+                      className="flex w-full gap-4 py-4 text-left md:py-5"
                     >
                       <span className={`font-mono text-sm tabular-nums ${activeStep === i ? 'text-accent' : 'text-muted-foreground'}`}>
                         0{i + 1}
                       </span>
                       <span>
-                        <span className={`block text-lg font-semibold ${activeStep === i ? 'text-foreground' : 'text-foreground/70'}`}>
+                        <span className={`block text-lg font-semibold ${activeStep === i ? 'text-foreground' : 'text-foreground/80'}`}>
                           {step.title}
                         </span>
-                        {activeStep === i && <span className="mt-1.5 block text-[15px] leading-relaxed text-muted-foreground">{step.body}</span>}
+                        <span
+                          className={`mt-1.5 block text-[15px] leading-relaxed ${activeStep === i ? 'text-muted-foreground' : 'text-muted-foreground/80'}`}
+                        >
+                          {step.body}
+                        </span>
                       </span>
                     </button>
                   </li>
@@ -231,7 +235,7 @@ export default function Index() {
         </section>
 
         {/* Community */}
-        <section id="community" aria-labelledby="community-title" className="mx-auto max-w-[1240px] scroll-mt-6 px-5 py-16 md:px-8 md:py-24">
+        <section id="community" aria-labelledby="community-title" className="mx-auto max-w-[1240px] scroll-mt-6 px-5 py-14 md:px-8 md:py-20">
           <div className="reveal flex flex-wrap items-end justify-between gap-4">
             <div>
               <Eyebrow>社区作品</Eyebrow>
@@ -241,7 +245,7 @@ export default function Index() {
             </div>
             <p className="max-w-sm text-[15px] text-muted-foreground">所有作品都由用户与模型对话生成，并通过 Atoms 一键发布，点击即可体验。</p>
           </div>
-          <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {gallery === null &&
               Array.from({ length: 3 }).map((_, i) => <div key={i} className="aspect-[16/12] animate-pulse rounded-2xl bg-muted" />)}
             {gallery?.map((item) => (
@@ -282,7 +286,7 @@ export default function Index() {
         </section>
 
         {/* Values */}
-        <section aria-label="Atoms 的特点" className="mx-auto max-w-[1240px] px-5 py-10 md:px-8">
+        <section aria-label="Atoms 的特点" className="mx-auto max-w-[1240px] px-5 py-6 md:px-8">
           <div className="grid gap-5 md:grid-cols-3">
             {VALUES.map((v) => (
               <article key={v.title} className="reveal-card rounded-2xl border bg-card p-7 transition-colors hover:border-foreground/30">
@@ -295,7 +299,7 @@ export default function Index() {
         </section>
 
         {/* Closing CTA */}
-        <section className="mx-auto max-w-[1240px] px-3 py-16 md:px-6 md:py-24">
+        <section className="mx-auto max-w-[1240px] px-3 py-14 md:px-6 md:py-20">
           <div className="reveal rounded-[32px] bg-primary px-6 py-16 text-center text-primary-foreground md:py-20">
             <Eyebrow light>现在开始</Eyebrow>
             <h2 className="mx-auto mt-4 max-w-2xl text-balance text-3xl font-bold tracking-tight md:text-5xl">你的下一个应用，只差一句话</h2>
