@@ -1,15 +1,63 @@
 """Tool-calling agent loop helpers: prompt, output parsing and file bundling."""
 
 import json
+import os
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Optional, TYPE_CHECKING
 
 from schemas.aihub import ChatMessage, GenTxtRequest
 from services.aihub import AIHubService
 
-AGENT_MODEL = "gpt-5.5"
+if TYPE_CHECKING:
+    from openai import AsyncOpenAI
+
+# Agent 默认走 DeepSeek 官方 OpenAI 兼容接口，无需经过 Atoms 的模型计费。
+DEEPSEEK_BASE_URL = "https://api.deepseek.com"
+DEEPSEEK_MODEL = "deepseek-chat"
+DEEPSEEK_MAX_TOKENS = 8192
+# 未配置 DeepSeek 密钥时回退到平台注入的模型能力。
+PLATFORM_MODEL = "gpt-5.5"
+PLATFORM_MAX_TOKENS = 16000
 MAX_STEPS = 24
+
+_deepseek_client: Optional["AsyncOpenAI"] = None
+
+
+def deepseek_key() -> str:
+    return (os.environ.get("DEEPSEEK_API_KEY") or "").strip()
+
+
+def agent_provider() -> str:
+    """Which model provider the agent loop uses: 'deepseek' or 'platform'."""
+    return "deepseek" if deepseek_key() else "platform"
+
+
+def _get_deepseek_client() -> "AsyncOpenAI":
+    global _deepseek_client
+    if _deepseek_client is None:
+        from openai import AsyncOpenAI
+
+        _deepseek_client = AsyncOpenAI(api_key=deepseek_key(), base_url=DEEPSEEK_BASE_URL)
+    return _deepseek_client
+
+
+async def complete(messages: list[ChatMessage]) -> str:
+    """Runs one chat completion through the active provider and returns raw text."""
+    if agent_provider() == "deepseek":
+        payload = [{"role": m.role, "content": m.content} for m in messages]
+        response = await _get_deepseek_client().chat.completions.create(
+            model=DEEPSEEK_MODEL,
+            messages=payload,  # type: ignore[arg-type]
+            temperature=0.2,
+            max_tokens=DEEPSEEK_MAX_TOKENS,
+            stream=False,
+        )
+        return response.choices[0].message.content or ""
+
+    service = AIHubService()
+    result = await service.gentxt(GenTxtRequest(messages=messages, model=PLATFORM_MODEL, max_tokens=PLATFORM_MAX_TOKENS))
+    return result.content or ""
 
 PATH_RE = re.compile(r"^[A-Za-z0-9_\-][A-Za-z0-9_\-./]{0,79}$")
 ALLOWED_EXT = (".html", ".css", ".js", ".json", ".md", ".svg", ".txt")
@@ -102,9 +150,7 @@ def parse_action(raw: str) -> AgentAction:
 
 
 async def next_action(messages: list[ChatMessage]) -> AgentAction:
-    service = AIHubService()
-    first = await service.gentxt(GenTxtRequest(messages=messages, model=AGENT_MODEL, max_tokens=16000))
-    raw = first.content or ""
+    raw = await complete(messages)
     try:
         return parse_action(raw)
     except AgentOutputError as err:
@@ -112,9 +158,8 @@ async def next_action(messages: list[ChatMessage]) -> AgentAction:
             ChatMessage(role="assistant", content=raw[:4000] or "（空输出）"),
             ChatMessage(role="user", content=f"你的输出格式不正确：{err}。请严格按照规定格式重新输出这一步。"),
         ]
-        second = await service.gentxt(GenTxtRequest(messages=repair, model=AGENT_MODEL, max_tokens=16000))
         try:
-            return parse_action(second.content or "")
+            return parse_action(await complete(repair))
         except AgentOutputError as exc:
             raise AgentOutputError(f"模型输出格式无法解析：{exc}") from exc
 

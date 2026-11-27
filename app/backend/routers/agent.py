@@ -16,6 +16,7 @@ from services.agent_runner import (
     SYSTEM_PROMPT,
     AgentAction,
     AgentOutputError,
+    agent_provider,
     bundle,
     compact_record,
     next_action,
@@ -31,33 +32,48 @@ router = APIRouter(prefix="/api/v1/agent", tags=["agent"])
 INSUFFICIENT_BALANCE_CODE = "insufficient_ai_balance"
 WALLET_TOPUP_URL = "https://atoms.dev/dashboard?settings=cloudAiBalance"
 WALLET_HELP_URL = "https://help.atoms.dev/en/articles/12129567-ai-and-cloud-wallet"
+DEEPSEEK_TOPUP_URL = "https://platform.deepseek.com/top_up"
 
 
 def _is_insufficient_balance(exc: BaseException) -> bool:
-    """Walks the exception chain looking for the gateway's insufficient_ai_balance code."""
+    """Detects insufficient balance from the Atoms gateway or from DeepSeek's own 402 response."""
     seen: set[int] = set()
     current: Optional[BaseException] = exc
     while current is not None and id(current) not in seen:
         seen.add(id(current))
-        if getattr(current, "code", None) == INSUFFICIENT_BALANCE_CODE:
+        if getattr(current, "code", None) in (INSUFFICIENT_BALANCE_CODE, "insufficient_balance_error"):
             return True
         body = getattr(current, "body", None)
         if isinstance(body, dict):
             error = body.get("error", body)
-            if isinstance(error, dict) and error.get("code") == INSUFFICIENT_BALANCE_CODE:
-                return True
-        if INSUFFICIENT_BALANCE_CODE in str(current):
+            if isinstance(error, dict):
+                if error.get("code") in (INSUFFICIENT_BALANCE_CODE, "insufficient_balance_error"):
+                    return True
+                if error.get("type") in (INSUFFICIENT_BALANCE_CODE, "insufficient_balance_error"):
+                    return True
+        text = str(current)
+        if INSUFFICIENT_BALANCE_CODE in text or "insufficient_balance" in text or "Insufficient Balance" in text:
             return True
         current = current.__cause__ or current.__context__
     return False
 
 
 def _insufficient_balance_error() -> HTTPException:
+    if agent_provider() == "deepseek":
+        return HTTPException(
+            status_code=402,
+            detail={
+                "code": INSUFFICIENT_BALANCE_CODE,
+                "message": "DeepSeek 账户余额不足，模型无法继续执行。本项目通过 DeepSeek 官方接口调用 deepseek-chat，请在 DeepSeek 开放平台充值后重试。",
+                "topup_url": DEEPSEEK_TOPUP_URL,
+                "help_url": "https://platform.deepseek.com",
+            },
+        )
     return HTTPException(
         status_code=402,
         detail={
             "code": INSUFFICIENT_BALANCE_CODE,
-            "message": "当前 Atoms 账号的 AI 余额不足，模型无法继续执行。本应用直接复用 Atoms 的模型能力，请在 Atoms 的 Cloud & AI 钱包充值后重试。",
+            "message": "当前 Atoms 账号的 AI 余额不足，模型无法继续执行。请在 Atoms 的 Cloud & AI 钱包充值后重试。",
             "topup_url": WALLET_TOPUP_URL,
             "help_url": WALLET_HELP_URL,
         },
@@ -288,7 +304,7 @@ async def run_step(
             raise
         except Exception as exc:
             if _is_insufficient_balance(exc):
-                logger.warning("Agent model call rejected: insufficient AI balance")
+                logger.warning("Agent model call rejected: insufficient balance (provider=%s)", agent_provider())
                 raise _insufficient_balance_error() from exc
             logger.exception("Agent model call failed")
             raise HTTPException(status_code=502, detail="模型调用失败，请稍后重试") from exc
